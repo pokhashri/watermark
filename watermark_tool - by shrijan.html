@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch Watermark Tool</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#1d2330;--muted:#6b7280;--line:#dfe3ea;--accent:#2563eb;--ok:#15803d;--err:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1d222b;--text:#e8ebf0;--muted:#9aa3b2;--line:#2e3542;--accent:#5b8def;--ok:#4ade80;--err:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;padding:20px}
+.wrap{max-width:760px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--muted);cursor:pointer}
+#drop.over{border-color:var(--accent);color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+label{display:flex;gap:6px;align-items:center}
+input[type=text],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+input[type=text]{flex:1;min-width:160px}
+input[type=color]{width:40px;height:34px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--bg)}
+button{padding:9px 16px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.sec{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.badge{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-size:13px;color:var(--muted)}
+#list{max-height:240px;overflow:auto}
+.item{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.item:last-child{border:0}
+.item{cursor:pointer}
+.item.sel .name{font-weight:700;color:var(--accent)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st{white-space:nowrap;color:var(--muted)}
+.st.ok{color:var(--ok)}.st.err{color:var(--err)}
+progress{width:100%;height:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Batch Watermark Tool</h1>
+  <p class="sub">Adjustable watermark opacity · file size set by you (default 500 KB) · runs fully offline</p>
+
+  <div class="card">
+    <h2>1. Add images</h2>
+    <div id="drop">Click to choose images, or drag &amp; drop them here</div>
+    <input id="files" type="file" accept="image/*" multiple hidden>
+    <div class="row"><span class="badge" id="count">0 images</span><button class="sec" id="clear">Clear</button></div>
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Watermark</h2>
+    <div class="row">
+      <label style="flex:1;min-width:200px">Opacity
+        <input type="range" id="op" min="5" max="100" value="40" style="flex:1">
+        <span class="badge" id="opv">40%</span>
+      </label>
+      <label style="flex:1;min-width:200px">Size
+        <input type="range" id="sz" min="30" max="300" value="100" style="flex:1">
+        <span class="badge" id="szv">100%</span>
+      </label>
+    </div>
+    <div class="row">
+      <label><input type="radio" name="mode" value="text" checked> Text</label>
+      <input type="text" id="text" value="© My Brand">
+      <input type="color" id="color" value="#ffffff" title="Text color">
+    </div>
+    <div class="row">
+      <label><input type="radio" name="mode" value="image"> Logo</label>
+      <input type="file" id="logo" accept="image/*">
+    </div>
+    <div class="row">
+      <label>Position
+        <select id="pos">
+          <option>Bottom-right</option><option>Bottom-left</option>
+          <option>Top-right</option><option>Top-left</option>
+          <option>Center</option><option>Tiled</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="card" id="pvcard" hidden>
+    <h2>Preview <span class="badge" id="pvname"></span></h2>
+    <canvas id="pv" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto"></canvas>
+    <p class="sub" style="margin:8px 0 0;font-size:13px">Click any image name in the list to preview it.</p>
+  </div>
+
+  <div class="card">
+    <h2>3. File size &amp; Run</h2>
+    <div class="row">
+      <label>Target size
+        <input type="number" id="tsize" value="500" min="10" step="10" style="width:90px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit">
+        <select id="tunit"><option>KB</option><option>MB</option></select>
+      </label>
+      <label><input type="checkbox" id="grow"> Also increase small files up to this size</label>
+    </div>
+    <div class="row">
+      <button id="go">Watermark &amp; Compress</button>
+      <button id="zip" class="sec" disabled>Download…</button>
+    </div>
+    <progress id="bar" value="0" max="1"></progress>
+  </div>
+
+  <footer style="text-align:center;color:var(--muted);font-size:13px;padding:10px 0 4px">
+    © 2026 Batch Watermark Tool by Shrijan Pokharel. All rights reserved.
+  </footer>
+</div>
+
+<script>
+
+const $ = id => document.getElementById(id);
+$('op').oninput = () => $('opv').textContent = $('op').value + '%';
+$('sz').oninput = () => $('szv').textContent = $('sz').value + '%';
+let files = [], results = [], sel = 0, logoCache = null, pvToken = 0;
+
+/* ---------- file list ---------- */
+function addFiles(fl){
+  for (const f of fl) if (f.type.startsWith('image/') && !files.some(x => x.name===f.name && x.size===f.size)) files.push(f);
+  render();
+}
+function render(){
+  if (sel >= files.length) sel = 0;
+  $('count').textContent = files.length + (files.length===1 ? ' image' : ' images');
+  $('list').innerHTML = '';
+  files.forEach((f,i) => {
+    const d = document.createElement('div'); d.className='item';
+    d.innerHTML = '<span class="name"></span><span class="st" id="st'+i+'">'+(f.size/1024).toFixed(0)+' KB</span>';
+    d.firstChild.textContent = f.name;
+    if (i === sel) d.classList.add('sel');
+    d.onclick = () => { sel = i; document.querySelectorAll('.item').forEach((el,j) => el.classList.toggle('sel', j===i)); updatePreview(); };
+    $('list').appendChild(d);
+  });
+  updatePreview();
+}
+$('drop').onclick = () => $('files').click();
+$('files').onchange = e => { addFiles(e.target.files); e.target.value=''; };
+['dragover','dragenter'].forEach(ev => $('drop').addEventListener(ev, e => {e.preventDefault(); $('drop').classList.add('over');}));
+['dragleave','drop'].forEach(ev => $('drop').addEventListener(ev, e => {e.preventDefault(); $('drop').classList.remove('over');}));
+$('drop').addEventListener('drop', e => addFiles(e.dataTransfer.files));
+$('clear').onclick = () => { files=[]; results=[]; $('zip').disabled=true; $('bar').value=0; render(); };
+
+/* ---------- watermark ---------- */
+const loadImg = file => new Promise((res,rej) => {
+  const url = URL.createObjectURL(file), im = new Image();
+  im.onload = () => { res(im); };
+  im.onerror = () => rej(new Error('Cannot read image'));
+  im.src = url;
+});
+
+function drawMark(ctx, W, H, mode, logoImg){
+  const pos = $('pos').value, tiled = pos==='Tiled', center = pos==='Center', m = W*0.03;
+  const k = $('sz').value/100;
+  let w, h, draw;
+  if (mode==='text'){
+    const size = Math.max(12, Math.round(W*(tiled?0.04:center?0.14:0.06)*k));
+    ctx.font = 'bold '+size+'px Arial, Helvetica, sans-serif';
+    ctx.textBaseline = 'top';
+    const txt = $('text').value;
+    w = ctx.measureText(txt).width; h = size*1.2;
+    ctx.fillStyle = $('color').value;
+    draw = (x,y) => ctx.fillText(txt, x, y);
+  } else {
+    w = Math.max(16, W*(tiled?0.18:center?0.55:0.25)*k); h = w*logoImg.height/logoImg.width;
+    draw = (x,y) => ctx.drawImage(logoImg, x, y, w, h);
+  }
+  ctx.save();
+  ctx.globalAlpha = $('op').value / 100;
+  if (tiled){
+    ctx.translate(W/2, H/2); ctx.rotate(-Math.PI/6);
+    const sx = w*1.6, sy = h*2.2, R = Math.hypot(W,H)/2 + sx;
+    let row = 0;
+    for (let y=-R; y<R; y+=sy, row++)
+      for (let x=-R + (row%2 ? sx/2 : 0); x<R; x+=sx) draw(x - w/2, y - h/2);
+  } else {
+    const x = pos.includes('left') ? m : pos.includes('right') ? W-w-m : (W-w)/2;
+    const y = pos.startsWith('Top') ? m : pos.startsWith('Bottom') ? H-h-m : (H-h)/2;
+    draw(x,y);
+  }
+  ctx.restore();
+}
+
+/* ---------- compress to <= 500 KB ---------- */
+const toBlob = (c,q) => new Promise(r => c.toBlob(r,'image/jpeg',q));
+function getLimit(){
+  const v = Math.max(10, parseFloat($('tsize').value) || 500);
+  return Math.round(v * ($('tunit').value === 'MB' ? 1024*1024 : 1024));
+}
+function scaled(c, f){
+  const n = document.createElement('canvas');
+  n.width = Math.max(1, Math.round(c.width*f)); n.height = Math.max(1, Math.round(c.height*f));
+  const x = n.getContext('2d'); x.imageSmoothingQuality = 'high';
+  x.drawImage(c, 0, 0, n.width, n.height);
+  return n;
+}
+async function compress(canvas){
+  const limit = getLimit();
+  let c = canvas;
+  const top = await toBlob(c, 0.95);
+  if (top.size <= limit){
+    // already within target: optionally grow towards it
+    const maxF = Math.min(8, 8000 / Math.max(c.width, c.height));
+    if (!$('grow').checked || top.size > limit*0.9 || maxF <= 1) return top;
+    let lo=1, hi=maxF, best=top;
+    for (let i=0; i<8; i++){
+      const mid=(lo+hi)/2, b = await toBlob(scaled(c, mid), 0.95);
+      if (b.size <= limit){ best=b; lo=mid; } else hi=mid;
+    }
+    return best;
+  }
+  while (true){
+    let lo=0.30, hi=0.95, best=null;
+    for (let i=0; i<7; i++){
+      const mid=(lo+hi)/2, b = await toBlob(c, mid);
+      if (b.size <= limit){ best=b; lo=mid; } else hi=mid;
+    }
+    if (best) return best;
+    if (c.width < 200 || c.height < 200) return toBlob(c, 0.30);
+    c = scaled(c, 0.85);
+  }
+}
+
+async function processOne(file, mode, logoImg){
+  const img = await loadImg(file);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(img,0,0);
+  URL.revokeObjectURL(img.src);
+  drawMark(ctx, c.width, c.height, mode, logoImg);
+  return compress(c);
+}
+
+$('go').onclick = async () => {
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  if (!files.length) return;
+  let logoImg = null;
+  if (mode==='text' && !$('text').value.trim()) { $('count').textContent='Enter watermark text'; return; }
+  if (mode==='image'){
+    const lf = $('logo').files[0];
+    if (!lf) { $('count').textContent='Choose a logo file'; return; }
+    logoImg = await loadImg(lf);
+  }
+  $('go').disabled = true; $('zip').disabled = true; results = [];
+  $('bar').max = files.length; $('bar').value = 0;
+  for (let i=0; i<files.length; i++){
+    const st = $('st'+i); st.className='st'; st.textContent='working…';
+    try {
+      const blob = await processOne(files[i], mode, logoImg);
+      const name = files[i].name.replace(/\.[^.]+$/,'') + '_wm.jpg';
+      results.push({name, blob});
+      st.className='st ok'; st.textContent='✓ ' + (blob.size/1024).toFixed(0) + ' KB';
+    } catch(e){ st.className='st err'; st.textContent='✗ failed'; }
+    $('bar').value = i+1;
+    await new Promise(r => setTimeout(r));
+  }
+  $('go').disabled = false; $('zip').disabled = !results.length;
+};
+
+/* ---------- live preview ---------- */
+async function updatePreview(){
+  const token = ++pvToken, f = files[sel];
+  $('pvcard').hidden = !f;
+  if (!f) return;
+  try {
+    const img = await loadImg(f);
+    if (token !== pvToken) { URL.revokeObjectURL(img.src); return; }
+    const scale = Math.min(1, 800 / img.naturalWidth);
+    const c = $('pv');
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    const mode = document.querySelector('input[name=mode]:checked').value;
+    if (mode === 'text' ? $('text').value.trim() : logoCache)
+      drawMark(ctx, c.width, c.height, mode, logoCache);
+    $('pvname').textContent = f.name;
+  } catch (e) { $('pvname').textContent = 'preview unavailable'; }
+}
+['op','sz','text','color','pos'].forEach(id => $(id).addEventListener('input', updatePreview));
+$('pos').addEventListener('change', updatePreview);
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', updatePreview));
+$('logo').addEventListener('change', async () => {
+  const lf = $('logo').files[0];
+  logoCache = lf ? await loadImg(lf) : null;
+  if (lf) document.querySelector('input[name=mode][value=image]').checked = true;
+  updatePreview();
+});
+
+/* ---------- minimal ZIP writer (store, no library needed) ---------- */
+const CRC = (()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32 = d => {let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=CRC[(c^d[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+
+async function makeZip(items){
+  const enc = new TextEncoder(), parts=[], central=[]; let offset=0;
+  for (const it of items){
+    const data = new Uint8Array(await it.blob.arrayBuffer()), nm = enc.encode(it.name), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true);
+    lh.setUint16(8,0,true); lh.setUint16(10,0,true); lh.setUint16(12,0x21,true);
+    lh.setUint32(14,crc,true); lh.setUint32(18,data.length,true); lh.setUint32(22,data.length,true);
+    lh.setUint16(26,nm.length,true); lh.setUint16(28,0,true);
+    parts.push(lh.buffer, nm, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true);
+    ch.setUint16(10,0,true); ch.setUint16(12,0,true); ch.setUint16(14,0x21,true);
+    ch.setUint32(16,crc,true); ch.setUint32(20,data.length,true); ch.setUint32(24,data.length,true);
+    ch.setUint16(28,nm.length,true); ch.setUint32(42,offset,true);
+    central.push(ch.buffer, nm);
+    offset += 30 + nm.length + data.length;
+  }
+  let cdSize = 0; central.forEach(p => cdSize += p.byteLength);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,items.length,true); end.setUint16(10,items.length,true);
+  end.setUint32(12,cdSize,true); end.setUint32(16,offset,true);
+  return new Blob([...parts, ...central, end.buffer], {type:'application/zip'});
+}
+
+$('zip').onclick = async () => {
+  const single = results.length === 1;
+  const def = single ? results[0].name.replace(/\.jpg$/i,'') : 'watermarked_images';
+  let name = prompt(single ? 'Download image as (file name):' : 'Download ZIP as (file name):', def);
+  if (name === null) return;                       // cancelled
+  name = name.trim().replace(/[\\/:*?"<>|]/g,'_').replace(/\.(zip|jpe?g)$/i,'') || def;
+  const blob = single ? results[0].blob : await makeZip(results);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name + (single ? '.jpg' : '.zip');
+  document.body.appendChild(a); a.click(); a.remove();
+};
+</script>
+</body>
+</html>
